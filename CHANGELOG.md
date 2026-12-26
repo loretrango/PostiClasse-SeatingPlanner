@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.4 — 2026-12-26
+
+### Aggiunto
+- Rotazione dei posti: le disposizioni segnate come usate vengono ricordate e le nuove evitano gli stessi vicini di banco e gli stessi alunni in fondo.
+- Blocco dei posti: il lucchetto su un banco tiene l'alunno dov'è quando si rigenera.
+- Più classi salvate, ognuna con alunni, vincoli, banchi e disposizioni usate.
+- Cattedra nell'anteprima e nel PDF, in alto o in basso; nel PDF compare anche il nome della classe.
+
+### Cambiato
+- Importare un file crea una nuova classe invece di sostituire quella aperta.
+- "Cancella dati salvati" chiede conferma, perché riguarda tutte le classi.
+- I file esportati contengono il nome della classe, le disposizioni usate e i posti bloccati.
+
 ## 1.3 — 2026-12-25
 
 ### Corretto
