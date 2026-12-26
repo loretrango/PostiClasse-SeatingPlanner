@@ -19,6 +19,8 @@ La generazione avviene in un **Web Worker** separato (non blocca il browser) in 
 1. **Shuffle casuale** — mescola gli studenti e verifica i vincoli; veloce per vincoli laschi (fino a 500.000 tentativi o 60% del timeout)
 2. **Backtracking con random restart** — esplora sistematicamente le assegnazioni; gli studenti con più vincoli vengono piazzati per primi; include forward checking per le vicinanze obbligatorie
 
+I vincoli palesemente impossibili vengono segnalati prima di iniziare la ricerca.
+
 Timeout: **15 secondi** totali. Se non si trova una soluzione viene mostrato un messaggio con suggerimenti per allentare i vincoli.
 
 ---
@@ -76,7 +78,7 @@ Aprire `postiClasse.html` direttamente nel browser (nessun server necessario).
 
 | Campo | Formato testuale | Esempio |
 |---|---|---|
-| **Numero di alunni** | Intero positivo | `25` |
+| **Numero di alunni** | Intero positivo (se la lista alunni è compilata, contano solo gli alunni elencati) | `25` |
 | **Gruppi non ammessi** | `A,B,C` — un gruppo per riga | `1,3,5` |
 | **Vicinanze obbligatorie** | `A:B,C` — A deve stare vicino ad almeno uno tra B e C | `1:3,6` |
 | **Posti fissi** | `A:N` — A deve sedersi al posto N; più posti con virgola | `1:3` oppure `5:7,8` |
@@ -226,6 +228,7 @@ Se i vincoli sono stringenti il motore passa automaticamente da shuffle casuale 
 
 | Versione | Data | Descrizione |
 |---|---|---|
+| **1.3** | 2026-12-25 | Correzioni: validità e autosalvataggio sempre aggiornati, vincoli impossibili segnalati subito, numerazione con salti |
 | **1.2** | 2026-05-06 | Editor visuale del layout (griglia click-to-toggle, + Riga / − Riga / + Col / − Col) |
 | **1.1** | 2026-05-03 | Posti fissi, vincoli riga/colonna, ripristino automatico sessione da localStorage |
 | **1.0** | 2026-04-28 | Prima versione numerata: controllo aggiornamenti, costante `VERSION` |

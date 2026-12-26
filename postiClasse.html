@@ -601,7 +601,7 @@
 </main>
 
 <script>
-const VERSION = "1.2";
+const VERSION = "1.3";
 
 document.getElementById("versionBadge").textContent = "v" + VERSION;
 
@@ -625,6 +625,17 @@ const $ = (id) => document.getElementById(id);
 function debounce(fn, ms) {
   let timer;
   return (...args) => { clearTimeout(timer); timer = setTimeout(() => fn(...args), ms); };
+}
+
+function escapeHtml(text) {
+  return String(text).replace(/[&<>"']/g, ch => `&#${ch.charCodeAt(0)};`);
+}
+
+/* Modifica un campo da codice notificandola come se l'avesse scritta l'utente:
+   aggiorna builder, validazione e autosalvataggio. */
+function setField(id, value) {
+  $(id).value = value;
+  $(id).dispatchEvent(new Event("input", { bubbles: true }));
 }
 
 function downloadText(filename, content) {
@@ -720,7 +731,7 @@ function parseStudentList(text) {
       numStr = m[1]; name = m[2].trim();
     }
     const num = parseInt(numStr, 10);
-    if (!Number.isInteger(num)) throw new Error(`Numero alunno non valido nella riga: '${line}'`);
+    if (!Number.isInteger(num) || num < 1) throw new Error(`Numero alunno non valido nella riga: '${line}'`);
     if (!name) throw new Error(`Nome mancante per lo studente ${num} nella riga: '${line}'`);
     names[num] = name;
   }
@@ -844,24 +855,91 @@ function soddisfaVicinanze(posti, adjacencyByIndex, vicinanzeObb) {
   return true;
 }
 
-function validateConstraints(n, antipatie, vicinanze) {
+function validateConstraints(students, antipatie, vicinanze, postiBloccati, rigaColonna, layoutRows, names) {
   const errors = [], warnings = [];
-  for (const [a, b] of antipatie) {
-    if (!(a >= 1 && a <= n) || !(b >= 1 && b <= n)) {
-      errors.push(`Coppia non permessa (${a}-${b}) contiene uno studente fuori 1..${n}.`);
-    }
-  }
+  const known = new Set(students);
+  const label = (s) => names[s] ? `${s} (${names[s]})` : String(s);
+  const checkKnown = (s, where) => {
+    if (!known.has(s)) errors.push(`Lo studente ${s} in "${where}" non è tra gli alunni.`);
+    return known.has(s);
+  };
+
+  for (const s of new Set(antipatie.flat())) checkKnown(s, "Gruppi non ammessi");
+
   for (const [sStr, lst] of Object.entries(vicinanze)) {
     const s = parseInt(sStr, 10);
-    if (!(s >= 1 && s <= n)) errors.push(`Studente ${s} nelle vicinanze obbligatorie è fuori 1..${n}.`);
-    for (const v of lst) {
-      if (!(v >= 1 && v <= n)) errors.push(`Studente ${v} nelle vicinanze di ${s} è fuori 1..${n}.`);
-      if (inAntipatia(s, v, antipatie)) {
+    const ok = [s, ...lst].map(x => checkKnown(x, "Vicinanze obbligatorie")).every(Boolean);
+    if (!ok) continue;
+    const vietati = lst.filter(v => inAntipatia(s, v, antipatie));
+    if (vietati.length === lst.length) {
+      errors.push(`${label(s)} deve stare vicino a ${lst.map(label).join(" o ")}, ma i gruppi non ammessi lo vietano.`);
+    } else {
+      for (const v of vietati) {
         warnings.push(`Attenzione: ${s} deve stare vicino a ${v}, ma (${s}-${v}) è anche tra le coppie non permesse.`);
       }
     }
   }
-  return { errors, warnings };
+
+  const numPosti = layoutRows.join("").split("1").length - 1;
+  const rcSeats = rigaColonnaToSeatIndices(rigaColonna, layoutRows);
+  const allowed = new Map(); // studente -> indici (0-based) dei posti ammessi
+
+  for (const [sStr, posti] of Object.entries(postiBloccati)) {
+    const s = parseInt(sStr, 10);
+    if (!checkKnown(s, "Posti fissi")) continue;
+    const validi = posti.filter(p => p >= 1 && p <= numPosti).map(p => p - 1);
+    if (validi.length === 0) errors.push(`${label(s)}: il posto ${posti.join(" o ")} non esiste (i posti vanno da 1 a ${numPosti}).`);
+    allowed.set(s, validi);
+  }
+  for (const [sStr, seats] of Object.entries(rcSeats)) {
+    const s = parseInt(sStr, 10);
+    if (!checkKnown(s, "Vincoli di riga/colonna")) continue;
+    if (seats.length === 0) {
+      errors.push(`${label(s)}: nella riga/colonna indicata non ci sono posti assegnabili.`);
+      allowed.set(s, []);
+    } else if (allowed.has(s)) {
+      const fissi = allowed.get(s);
+      const comuni = fissi.filter(p => seats.includes(p));
+      if (fissi.length > 0 && comuni.length === 0) {
+        errors.push(`${label(s)}: il posto fisso non si trova nella riga/colonna richiesta.`);
+      }
+      allowed.set(s, comuni);
+    } else {
+      allowed.set(s, seats);
+    }
+  }
+
+  if (errors.length === 0) {
+    const conflitto = findSeatConflict(allowed);
+    if (conflitto) {
+      const posti = conflitto.seats.map(p => p + 1).sort((a, b) => a - b).join(", ");
+      errors.push(`${conflitto.students.map(label).join(", ")}: sono ${conflitto.students.length} alunni ma i posti ammessi per loro sono solo ${conflitto.seats.length} (${posti}).`);
+    }
+  }
+  return { errors, warnings, allowedSeats: Object.fromEntries(allowed) };
+}
+
+/* Cerca un gruppo di alunni con meno posti ammessi che alunni (abbinamento bipartito). */
+function findSeatConflict(allowed) {
+  const seatOwner = new Map();
+  for (const start of allowed.keys()) {
+    const seenSeats = new Set();
+    const involved = new Set();
+    const place = (s) => {
+      involved.add(s);
+      for (const seat of allowed.get(s)) {
+        if (seenSeats.has(seat)) continue;
+        seenSeats.add(seat);
+        if (!seatOwner.has(seat) || place(seatOwner.get(seat))) {
+          seatOwner.set(seat, s);
+          return true;
+        }
+      }
+      return false;
+    };
+    if (!place(start)) return { students: [...involved], seats: [...seenSeats] };
+  }
+  return null;
 }
 
 /** ===================== FORMATTAZIONE ===================== **/
@@ -960,7 +1038,7 @@ function workerMain() {
   }
 
   self.onmessage = function(e) {
-    const { n, numPosti, antAdjPairs, antAdjByIndex, vicAdjByIndex, antipatie, vicinanze, postiBloccati, timeoutMs } = e.data;
+    const { students: allStudents, numPosti, antAdjPairs, antAdjByIndex, vicAdjByIndex, antipatie, vicinanze, postiBloccati, timeoutMs } = e.data;
     globalStart = Date.now();
 
     /* Lookup rapido antipatie */
@@ -979,8 +1057,7 @@ function workerMain() {
     const fullDeadline = globalStart + timeoutMs;
 
     /* ═══════ FASE 1: Random Shuffle (veloce per vincoli laschi) ═══════ */
-    const posti = [];
-    for (let i = 1; i <= n; i++) posti.push(i);
+    const posti = [...allStudents];
     while (posti.length < numPosti) posti.push(0);
 
     let shuffleAttempts = 0;
@@ -1022,7 +1099,7 @@ function workerMain() {
     });
 
     /* Pesi vincoli per ordinamento studenti */
-    const students = Array.from({ length: n }, (_, i) => i + 1);
+    const students = [...allStudents];
     const weight = new Map();
     for (const s of students) {
       let w = 0;
@@ -1087,7 +1164,7 @@ function workerMain() {
 
         /* Filtra per posti bloccati */
         const blocKey = String(student);
-        if (postiBloccati[blocKey] && postiBloccati[blocKey].length > 0) {
+        if (postiBloccati[blocKey]) {
           const allowedSet = new Set(postiBloccati[blocKey]);
           const filtered = emptySeats.filter(s => allowedSet.has(s));
           emptySeats.length = 0;
@@ -1158,6 +1235,8 @@ function workerMain() {
       if (backtrack(0)) {
         btFound = true;
         resultSeats = [...seats];
+      } else if (localIter <= RESTART_LIMIT && Date.now() < fullDeadline) {
+        break; // esplorate tutte le possibilità: non esiste soluzione
       }
     }
 
@@ -1197,15 +1276,9 @@ let state = {
 
 function cloneState() {
   return {
-    layoutRows: state.layoutRows ? JSON.parse(JSON.stringify(state.layoutRows)) : null,
-    posti: state.posti ? [...state.posti] : null,
-    studentNames: JSON.parse(JSON.stringify(state.studentNames)),
-    gruppi: JSON.parse(JSON.stringify(state.gruppi)),
-    vicinanze: JSON.parse(JSON.stringify(state.vicinanze)),
-    postiBloccati: JSON.parse(JSON.stringify(state.postiBloccati || {})),
-    rigaColonna: JSON.parse(JSON.stringify(state.rigaColonna || {})),
-    optRows: $("optRows").checked,
-    optCorridor: $("optCorridor").checked
+    layoutRows: [...state.layoutRows],
+    posti: [...state.posti],
+    studentNames: { ...state.studentNames }
   };
 }
 
@@ -1225,25 +1298,18 @@ function pushHistory() {
   updateHistoryButtons();
 }
 
+/* Lo storico riguarda solo le disposizioni: la validità è sempre calcolata sui vincoli attuali. */
 function applySnapshot(snap) {
-  state.layoutRows = JSON.parse(JSON.stringify(snap.layoutRows));
+  state.layoutRows = [...snap.layoutRows];
   state.posti = [...snap.posti];
-  state.studentNames = JSON.parse(JSON.stringify(snap.studentNames));
-  state.gruppi = JSON.parse(JSON.stringify(snap.gruppi || []));
-  state.vicinanze = JSON.parse(JSON.stringify(snap.vicinanze));
-  state.postiBloccati = JSON.parse(JSON.stringify(snap.postiBloccati || {}));
-  state.rigaColonna = JSON.parse(JSON.stringify(snap.rigaColonna || {}));
+  state.studentNames = { ...snap.studentNames };
   state.selectedSeatIndex = null;
-
-  $("optRows").checked = !!snap.optRows;
-  $("optCorridor").checked = !!snap.optCorridor;
 
   $("output").textContent = "Disposizione dei posti (0=vuoto):\n\n" + formatDisposizione(state.posti, state.layoutRows);
   drawPreview();
-  validateCurrentArrangement();
-  renderBlocGroups();
-  renderRCGroups();
+  refreshValidation();
   updateHistoryButtons();
+  saveToStorage();
 }
 
 /** ===================== PREVIEW ===================== **/
@@ -1323,8 +1389,7 @@ function onSeatClick(seatIndex) {
   }
   if (state.selectedSeatIndex === seatIndex) {
     state.selectedSeatIndex = null;
-    drawPreview();
-    validateCurrentArrangement();
+    refreshValidation();
     return;
   }
 
@@ -1332,16 +1397,18 @@ function onSeatClick(seatIndex) {
   const j = seatIndex;
   [state.posti[i], state.posti[j]] = [state.posti[j], state.posti[i]];
   state.selectedSeatIndex = null;
+  if (state.historyIndex >= 0) state.history[state.historyIndex] = cloneState();
 
   $("output").textContent = "Disposizione dei posti (0=vuoto):\n\n" + formatDisposizione(state.posti, state.layoutRows);
   drawPreview();
-  validateCurrentArrangement();
+  refreshValidation();
   saveToStorage();
 }
 
 /** ===================== VALIDAZIONE ===================== **/
+/* Restituisce HTML già sicuro: il nome viene inserito con innerHTML. */
 function nameOf(s) {
-  return state.studentNames[s] ? `${s} (${state.studentNames[s]})` : String(s);
+  return state.studentNames[s] ? `${s} (${escapeHtml(state.studentNames[s])})` : String(s);
 }
 
 function getViolatedAntipatie(posti, adjacencyPairs, antipatie) {
@@ -1486,7 +1553,27 @@ function validateCurrentArrangement() {
   drawPreview();
 }
 
-const debouncedValidate = debounce(validateCurrentArrangement, 150);
+/* Rilegge i vincoli dai campi e ricontrolla la disposizione mostrata. */
+function refreshValidation() {
+  if (!state.layoutRows || !state.posti) return;
+  try {
+    const gruppi = parseGruppi($("gruppiNonAmmessi").value);
+    const vicinanze = parseVicinanze($("vicinanze").value);
+    const postiBloccati = parsePostiBloccati($("postiBloccati").value);
+    const rigaColonna = parseRigaColonna($("rigaColonna").value);
+    Object.assign(state, { gruppi, vicinanze, postiBloccati, rigaColonna });
+  } catch (e) {
+    state.violatedStudents = null;
+    $("status").className = "status warn";
+    $("status").textContent = "\u26A0 Vincoli da correggere";
+    $("statusDetails").textContent = e.message;
+    drawPreview();
+    return;
+  }
+  validateCurrentArrangement();
+}
+
+const debouncedValidate = debounce(refreshValidation, 150);
 
 /** ===================== GENERA ===================== **/
 function setGenerating(active) {
@@ -1506,6 +1593,7 @@ function cancelGeneration() {
     setGenerating(false);
     $("output").textContent = "Generazione annullata dall'utente.";
     $("stats").textContent = "";
+    refreshValidation();
   }
 }
 
@@ -1513,8 +1601,9 @@ function generaClick() {
   if (currentWorker) return;
 
   try {
-    const n = getN();
-    if (!Number.isInteger(n) || n <= 0) throw new Error("Numero di studenti non valido.");
+    const students = getStudentIds();
+    const n = students.length;
+    if (n === 0) throw new Error("Numero di studenti non valido.");
 
     const gruppi = parseGruppi($("gruppiNonAmmessi").value);
     const allAntipatie = expandGruppiToPairs(gruppi);
@@ -1526,24 +1615,8 @@ function generaClick() {
     const optRows = $("optRows").checked;
     const optCorridor = $("optCorridor").checked;
 
-    /* Converti posti fissi da 1-indexed (UI) a 0-indexed (worker) */
-    const postiBloccatiIdx = {};
-    for (const [sStr, posti] of Object.entries(postiBloccatiRaw)) {
-      postiBloccatiIdx[sStr] = posti.map(p => p - 1);
-    }
-
-    /* Merge vincoli riga/colonna in postiBloccatiIdx (intersezione se entrambi presenti) */
-    const rcIdx = rigaColonnaToSeatIndices(rcRaw, layoutRows);
-    for (const [sStr, rcSeats] of Object.entries(rcIdx)) {
-      if (postiBloccatiIdx[sStr] !== undefined) {
-        const existing = new Set(postiBloccatiIdx[sStr]);
-        postiBloccatiIdx[sStr] = rcSeats.filter(s => existing.has(s));
-      } else {
-        postiBloccatiIdx[sStr] = rcSeats;
-      }
-    }
-
-    const { errors, warnings } = validateConstraints(n, allAntipatie, vicinanze);
+    const { errors, warnings, allowedSeats } =
+      validateConstraints(students, allAntipatie, vicinanze, postiBloccatiRaw, rcRaw, layoutRows, names);
     if (errors.length) throw new Error(errors.join("\n"));
     if (warnings.length) console.warn("Avvisi vincoli:", warnings);
 
@@ -1580,21 +1653,11 @@ function generaClick() {
       $("stats").textContent = parts.join(" + ") + ` in ${(timeMs / 1000).toFixed(2)}s` + (method ? ` [${method}]` : "");
 
       if (!posti) {
-        state.layoutRows = null;
-        state.posti = null;
-        state.studentNames = names;
-        state.gruppi = gruppi;
-        state.vicinanze = vicinanze;
-        state.postiBloccati = postiBloccatiRaw;
-        state.rigaColonna = rcRaw;
-        state.selectedSeatIndex = null;
-
         $("output").textContent = timedOut
           ? "Timeout: non \u00E8 stata trovata una disposizione entro il tempo limite.\nProva a ridurre i vincoli o modificare il layout."
           : "Non esiste una disposizione compatibile con i vincoli indicati.\nRiduci i vincoli o modifica il layout dei banchi.";
-        $("status").textContent = "";
-        $("statusDetails").textContent = "";
-        $("classGrid").innerHTML = "";
+        if (state.posti) $("output").textContent += "\n\nL'anteprima mostra ancora la disposizione precedente.";
+        refreshValidation();
         updateHistoryButtons();
         return;
       }
@@ -1610,7 +1673,7 @@ function generaClick() {
 
       $("output").textContent = "Disposizione dei posti (0=vuoto):\n\n" + formatDisposizione(posti, layoutRows);
       drawPreview();
-      validateCurrentArrangement();
+      refreshValidation();
       pushHistory();
       saveToStorage();
     };
@@ -1623,14 +1686,14 @@ function generaClick() {
     };
 
     worker.postMessage({
-      n,
+      students,
       numPosti: ant.numPosti,
       antAdjPairs: ant.adjacencyPairs,
       antAdjByIndex: ant.adjacencyByIndex,
       vicAdjByIndex: vic.adjacencyByIndex,
       antipatie: allAntipatie,
       vicinanze,
-      postiBloccati: postiBloccatiIdx,
+      postiBloccati: allowedSeats,
       timeoutMs: 15000
     });
 
@@ -1642,7 +1705,7 @@ function generaClick() {
 /** ===================== EXPORT / IMPORT ===================== **/
 function exportAll() {
   try {
-    const nStr = String(getN() || "").trim();
+    const nStr = String(getStudentIds().length || "");
     const gruppiStr = String($("gruppiNonAmmessi").value || "").trim();
     const vic = String($("vicinanze").value || "").trim();
     const bloc = String($("postiBloccati").value || "").trim();
@@ -1779,6 +1842,7 @@ function importFromText(txt) {
   $("postiBloccati").value = blocBlock;
   $("rigaColonna").value = rcBlock;
   $("layout").value = layoutBlock;
+  refreshBuilders();
 
   if (optBlock) {
     for (const ln of optBlock.split("\n")) {
@@ -1819,13 +1883,6 @@ function importFromText(txt) {
       $("output").textContent = "Disposizione dei posti (0=vuoto):\n\n" + formatDisposizione(state.posti, state.layoutRows);
       drawPreview();
       validateCurrentArrangement();
-      renderSavedGroups();
-      renderVicGroups();
-      renderBlocGroups();
-      rebuildBloccoSelects();
-      renderRCGroups();
-      rebuildRCSelects();
-
       state.history = [];
       state.historyIndex = -1;
       updateHistoryButtons();
@@ -1859,13 +1916,14 @@ function studentLabel(num, names) {
   return nm ? `${num} - ${nm}` : String(num);
 }
 
-function getN() {
+/* Numeri degli alunni: quelli della lista (anche con salti), altrimenti 1..N. */
+function getStudentIds() {
   try {
-    const names = parseStudentList($("lista").value);
-    const keys = Object.keys(names).map(Number);
-    if (keys.length > 0) return Math.max(...keys);
+    const ids = Object.keys(parseStudentList($("lista").value)).map(Number);
+    if (ids.length > 0) return ids.sort((a, b) => a - b);
   } catch (e) {}
-  return parseInt($("nStudents").value, 10) || 0;
+  const n = parseInt($("nStudents").value, 10) || 0;
+  return Array.from({ length: Math.max(0, n) }, (_, i) => i + 1);
 }
 
 function updateNField() {
@@ -1873,8 +1931,7 @@ function updateNField() {
     const names = parseStudentList($("lista").value);
     const keys = Object.keys(names).map(Number);
     if (keys.length > 0) {
-      const n = Math.max(...keys);
-      $("nStudents").value = n;
+      $("nStudents").value = keys.length;
       $("nStudents").disabled = true;
       $("nStudentsHint").style.display = "block";
       return;
@@ -1884,7 +1941,7 @@ function updateNField() {
   $("nStudentsHint").style.display = "none";
 }
 
-const debouncedRebuildPairs = debounce(() => {
+function refreshBuilders() {
   rebuildVicinanzaSelects();
   renderVicGroups();
   rebuildBloccoSelects();
@@ -1894,11 +1951,14 @@ const debouncedRebuildPairs = debounce(() => {
   rebuildGruppoCheckList();
   renderSavedGroups();
   renderCurrentGroupPills();
-}, 300);
+  renderLayoutEditor();
+}
+
+const debouncedRebuildPairs = debounce(refreshBuilders, 300);
 
 /** ===================== VICINANZE BUILDER ===================== **/
 function rebuildVicinanzaSelects() {
-  const n = getN() || 0;
+  const ids = getStudentIds();
   let names = {};
   try { names = parseStudentList($("lista").value); } catch (e) {}
 
@@ -1909,18 +1969,17 @@ function rebuildVicinanzaSelects() {
   selS.innerHTML = "";
   selV.innerHTML = "";
 
-  for (let i = 1; i <= n; i++) {
+  for (const i of ids) {
     const label = studentLabel(i, names);
     selS.appendChild(new Option(label, i));
     selV.appendChild(new Option(label, i));
   }
 
   if (prevS && selS.querySelector(`option[value="${prevS}"]`)) selS.value = prevS;
-  else selS.value = "1";
+  else selS.selectedIndex = 0;
 
   if (prevV && selV.querySelector(`option[value="${prevV}"]`)) selV.value = prevV;
-  else if (n >= 2) selV.value = "2";
-  else selV.value = "1";
+  else selV.selectedIndex = ids.length >= 2 ? 1 : 0;
 }
 
 function vicinanzaToText(vicinanze) {
@@ -1987,8 +2046,7 @@ function addVicinanzaPair() {
   if (vicinanze[key].includes(v)) { alert("Questa vicinanza è già presente."); return; }
   vicinanze[key].push(v);
 
-  $("vicinanze").value = vicinanzaToText(vicinanze);
-  renderVicGroups();
+  setField("vicinanze", vicinanzaToText(vicinanze));
 }
 
 function removeVicinanzaNeighbor(s, v) {
@@ -2000,8 +2058,7 @@ function removeVicinanzaNeighbor(s, v) {
   vicinanze[key] = vicinanze[key].filter(x => x !== v);
   if (vicinanze[key].length === 0) delete vicinanze[key];
 
-  $("vicinanze").value = vicinanzaToText(vicinanze);
-  renderVicGroups();
+  setField("vicinanze", vicinanzaToText(vicinanze));
 }
 
 /** ===================== POSTI BLOCCATI BUILDER ===================== **/
@@ -2087,7 +2144,7 @@ function rigaColonnaToSeatIndices(rigaColonna, layoutRows) {
 }
 
 function rebuildBloccoSelects() {
-  const n = getN() || 0;
+  const ids = getStudentIds();
   let names = {};
   try { names = parseStudentList($("lista").value); } catch (e) {}
   let numPosti = 0;
@@ -2103,7 +2160,7 @@ function rebuildBloccoSelects() {
   selS.innerHTML = "";
   selP.innerHTML = "";
 
-  for (let i = 1; i <= n; i++) {
+  for (const i of ids) {
     selS.appendChild(new Option(studentLabel(i, names), i));
   }
   for (let i = 1; i <= numPosti; i++) {
@@ -2171,8 +2228,7 @@ function addBlocco() {
   if (pb[key].includes(p)) { alert("Questo posto fisso è già presente."); return; }
   pb[key].push(p);
 
-  $("postiBloccati").value = postiBloccatiToText(pb);
-  renderBlocGroups();
+  setField("postiBloccati", postiBloccatiToText(pb));
 }
 
 function removeBlocco(s, p) {
@@ -2184,20 +2240,19 @@ function removeBlocco(s, p) {
   pb[key] = pb[key].filter(x => x !== p);
   if (pb[key].length === 0) delete pb[key];
 
-  $("postiBloccati").value = postiBloccatiToText(pb);
-  renderBlocGroups();
+  setField("postiBloccati", postiBloccatiToText(pb));
 }
 
 /** ===================== RIGA/COLONNA BUILDER ===================== **/
 function rebuildRCSelects() {
-  const n = getN() || 0;
+  const ids = getStudentIds();
   let names = {};
   try { names = parseStudentList($("lista").value); } catch (e) {}
 
   const selS = $("rcStudente");
   const prevS = selS.value;
   selS.innerHTML = "";
-  for (let i = 1; i <= n; i++) {
+  for (const i of ids) {
     selS.appendChild(new Option(studentLabel(i, names), i));
   }
   if (prevS && selS.querySelector(`option[value="${prevS}"]`)) selS.value = prevS;
@@ -2294,8 +2349,7 @@ function addRC() {
   }
   rc[key].push({ type: tipo, num });
 
-  $("rigaColonna").value = rigaColonnaToText(rc);
-  renderRCGroups();
+  setField("rigaColonna", rigaColonnaToText(rc));
 }
 
 function removeRC(s, type, num) {
@@ -2307,8 +2361,7 @@ function removeRC(s, type, num) {
   rc[key] = rc[key].filter(sp => !(sp.type === type && sp.num === num));
   if (rc[key].length === 0) delete rc[key];
 
-  $("rigaColonna").value = rigaColonnaToText(rc);
-  renderRCGroups();
+  setField("rigaColonna", rigaColonnaToText(rc));
 }
 
 /** ===================== GRUPPO BUILDER ===================== **/
@@ -2320,13 +2373,13 @@ function gruppiToText(gruppi) {
 }
 
 function rebuildGruppoCheckList() {
-  const n = getN() || 0;
+  const ids = getStudentIds();
   let names = {};
   try { names = parseStudentList($("lista").value); } catch (e) {}
 
   const container = $("gruppoCheckList");
   container.innerHTML = "";
-  for (let i = 1; i <= n; i++) {
+  for (const i of ids) {
     const inGroup = currentGroup.includes(i);
     const item = document.createElement("label");
     item.className = "studentCheckItem" + (inGroup ? " inGroup" : "");
@@ -2449,12 +2502,10 @@ function saveCurrentGroup() {
   } else {
     gruppi.push([...currentGroup]);
   }
-  $("gruppiNonAmmessi").value = gruppiToText(gruppi);
   currentGroup = [];
   editingGroupIdx = -1;
   renderCurrentGroupPills();
-  renderSavedGroups();
-  debouncedValidate();
+  setField("gruppiNonAmmessi", gruppiToText(gruppi));
 }
 
 function editGruppo(idx) {
@@ -2481,9 +2532,7 @@ function removeGruppo(idx) {
   let gruppi = [];
   try { gruppi = parseGruppi($("gruppiNonAmmessi").value); } catch (e) {}
   gruppi.splice(idx, 1);
-  $("gruppiNonAmmessi").value = gruppiToText(gruppi);
-  renderSavedGroups();
-  debouncedValidate();
+  setField("gruppiNonAmmessi", gruppiToText(gruppi));
 }
 
 /** ===================== AUTOSALVATAGGIO ===================== **/
@@ -2503,6 +2552,7 @@ function saveToStorage() {
       optRows: $("optRows").checked,
       optCorridor: $("optCorridor").checked,
       posti: state.posti ? [...state.posti] : null,
+      postiLayout: state.posti ? state.layoutRows.join("\n") : null, // il campo layout può essere già cambiato
     }));
   } catch (e) {}
 }
@@ -2525,18 +2575,12 @@ function loadFromStorage() {
     $("optRows").checked = data.optRows !== false;
     $("optCorridor").checked = !!data.optCorridor;
 
-    rebuildVicinanzaSelects();
-    renderVicGroups();
-    rebuildBloccoSelects();
-    renderBlocGroups();
-    rebuildRCSelects();
-    renderRCGroups();
-    rebuildGruppoCheckList();
-    renderSavedGroups();
+    refreshBuilders();
 
-    if (data.posti && data.layout) {
+    const postiLayout = data.postiLayout || data.layout;
+    if (data.posti && postiLayout) {
       try {
-        const layoutRows = parseLayout(data.layout);
+        const layoutRows = parseLayout(postiLayout);
         const expected = layoutRows.reduce((acc, r) => acc + [...r].filter(ch => ch === "1").length, 0);
         if (data.posti.length >= expected) {
           state.layoutRows = layoutRows;
@@ -2615,7 +2659,6 @@ $("vicGroups").addEventListener("click", (e) => {
   const btn = e.target.closest(".vicRemove");
   if (!btn) return;
   removeVicinanzaNeighbor(parseInt(btn.dataset.s, 10), parseInt(btn.dataset.v, 10));
-  debouncedValidate();
 });
 
 $("vicinanze").addEventListener("input", () => { renderVicGroups(); debouncedValidate(); });
@@ -2626,7 +2669,6 @@ $("blocGroups").addEventListener("click", (e) => {
   const btn = e.target.closest(".blocRemove");
   if (!btn) return;
   removeBlocco(parseInt(btn.dataset.s, 10), parseInt(btn.dataset.p, 10));
-  debouncedValidate();
 });
 
 $("postiBloccati").addEventListener("input", () => { renderBlocGroups(); debouncedValidate(); });
@@ -2638,7 +2680,6 @@ $("rcGroups").addEventListener("click", (e) => {
   const btn = e.target.closest(".rcRemove");
   if (!btn) return;
   removeRC(parseInt(btn.dataset.s, 10), btn.dataset.t, parseInt(btn.dataset.n, 10));
-  debouncedValidate();
 });
 $("rigaColonna").addEventListener("input", () => { renderRCGroups(); debouncedValidate(); });
 
@@ -2650,7 +2691,8 @@ function renderLayoutEditor() {
   try { rows = parseLayout($("layout").value); }
   catch(e) {
     container.style.gridTemplateColumns = "";
-    container.innerHTML = `<span class="hint" style="color:#dc2626;font-size:12px">${e.message}</span>`;
+    container.innerHTML = '<span class="hint" style="color:#dc2626;font-size:12px"></span>';
+    container.firstChild.textContent = e.message;
     return;
   }
   container.style.gridTemplateColumns = `repeat(${rows[0].length}, 32px)`;
@@ -2667,8 +2709,7 @@ function renderLayoutEditor() {
         const cur = rows2[r][c];
         const next = cur === "1" ? "c" : cur === "c" ? "0" : "1";
         rows2[r] = rows2[r].slice(0, c) + next + rows2[r].slice(c + 1);
-        $("layout").value = rows2.join("\n");
-        renderLayoutEditor();
+        setField("layout", rows2.join("\n"));
       });
       container.appendChild(cell);
     });
@@ -2679,8 +2720,7 @@ function layoutEditorAddRow() {
   try {
     const rows = parseLayout($("layout").value);
     rows.push("1".repeat(rows[0].length));
-    $("layout").value = rows.join("\n");
-    renderLayoutEditor();
+    setField("layout", rows.join("\n"));
   } catch(e) {}
 }
 
@@ -2689,16 +2729,14 @@ function layoutEditorRemoveRow() {
     const rows = parseLayout($("layout").value);
     if (rows.length <= 1) return;
     rows.pop();
-    $("layout").value = rows.join("\n");
-    renderLayoutEditor();
+    setField("layout", rows.join("\n"));
   } catch(e) {}
 }
 
 function layoutEditorAddCol() {
   try {
     const rows = parseLayout($("layout").value);
-    $("layout").value = rows.map(r => r + "1").join("\n");
-    renderLayoutEditor();
+    setField("layout", rows.map(r => r + "1").join("\n"));
   } catch(e) {}
 }
 
@@ -2706,8 +2744,7 @@ function layoutEditorRemoveCol() {
   try {
     const rows = parseLayout($("layout").value);
     if (rows[0].length <= 1) return;
-    $("layout").value = rows.map(r => r.slice(0, -1)).join("\n");
-    renderLayoutEditor();
+    setField("layout", rows.map(r => r.slice(0, -1)).join("\n"));
   } catch(e) {}
 }
 
