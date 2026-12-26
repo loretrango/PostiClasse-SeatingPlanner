@@ -159,6 +159,125 @@ const tests = {
     assert.equal(await p.locator(".layoutEditorCell").count(), 24);
     await valida(p);
   },
+  "la rotazione evita vicini di banco e fondo già avuti": async (p) => {
+    await p.fill("#vicinanze", "");
+    await p.fill("#gruppiNonAmmessi", "14,15,16,18");
+    for (let i = 0; i < 3; i++) {
+      await genera(p);
+      await valida(p);
+      if (i > 0) {
+        const info = await testo(p, "rotazioneInfo");
+        assert.match(info, /nessuna coppia di vicini di banco già vista/);
+        assert.match(info, /nessuno in fondo per due volte di seguito/);
+      }
+      await p.click("#btnUsata");
+      assert.ok(await p.isDisabled("#btnUsata"));
+    }
+    await ricarica(p);
+    assert.equal(await p.locator(".archivioVoce").count(), 3);
+    await p.locator(".archivioMostra").first().click();
+    assert.deepEqual(await posti(p), await p.evaluate(() => state.archivio[0].posti));
+  },
+  "la rotazione segue i nomi se la lista è rinumerata": async (p) => {
+    const mappa = await p.evaluate(() => postiConNumeriAttuali(
+      { posti: [1, 2, 3, 4, 0], nomi: { 1: "Anna", 2: "Bruno", 3: "Carla", 4: "Dino" } },
+      { 1: "Bruno", 2: "carla", 4: "Dino Verdi", 5: "Elio" }));
+    assert.deepEqual(mappa, [0, 1, 2, 4, 0]);
+  },
+  "gli alunni bloccati restano al loro posto": async (p, dialoghi) => {
+    await genera(p);
+    const prima = await posti(p);
+    for (const i of [0, 3, 7]) await p.locator(".cell.seat").nth(i).locator(".lockBtn").click();
+    const fermi = [0, 3, 7].map((i) => prima[i]).filter(Boolean);
+    await ricarica(p);
+    assert.equal(await p.locator(".cell.locked").count(), 3);
+    for (let i = 0; i < 5; i++) {
+      await genera(p);
+      const ora = await posti(p);
+      for (const s of fermi) assert.equal(ora.indexOf(s), prima.indexOf(s));
+      await valida(p);
+    }
+    await p.fill("#postiBloccati", `${fermi[0]}:19`);
+    await p.click("#btnGenerate");
+    assert.match(dialoghi.pop() || "", /è bloccato al posto 1, ma i suoi vincoli/);
+    await p.fill("#postiBloccati", "");
+    await p.click("#btnSbloccaTutti");
+    assert.equal(await p.locator(".cell.locked").count(), 0);
+  },
+  "le classi restano separate": async (p, dialoghi, risposte) => {
+    await genera(p);
+    const prima = await posti(p);
+    await p.click("#btnUsata");
+    risposte.push("2B");
+    await p.click("#btnNuovaClasse");
+    assert.equal(await p.inputValue("#lista"), "");
+    assert.equal(await p.locator(".cell.seat").count(), 0);
+    assert.equal(await p.locator(".archivioVoce").count(), 0);
+    await p.fill("#lista", "1\tAda\n2\tUgo");
+    await genera(p);
+    await ricarica(p);
+    assert.equal(await p.locator("#classeSelect option:checked").textContent(), "2B");
+    assert.equal(await p.inputValue("#nStudents"), "2");
+    await p.selectOption("#classeSelect", { label: "Classe 1" });
+    assert.deepEqual(await posti(p), prima);
+    assert.equal(await p.locator(".archivioVoce").count(), 1);
+    await valida(p);
+    risposte.push("1A");
+    await p.click("#btnRinominaClasse");
+    assert.deepEqual(await p.locator("#classeSelect option").allTextContents(), ["1A", "2B"]);
+    risposte.push("");
+    await p.click("#btnEliminaClasse");
+    assert.equal(await p.inputValue("#lista"), "1\tAda\n2\tUgo");
+    assert.ok(await p.isDisabled("#btnEliminaClasse"));
+  },
+  "la sessione della 1.3 viene recuperata": async (p) => {
+    await p.evaluate(() => localStorage.setItem("PostiClasse_autosave_v1", JSON.stringify({
+      nStudents: "2", lista: "1\tAda\n2\tUgo", layout: "111", vicinanze: "1:2",
+      optNames: true, optRows: true, optCorridor: false, posti: [0, 2, 1], postiLayout: "111",
+    })));
+    await p.reload();
+    assert.deepEqual(await posti(p), [0, 2, 1]);
+    await valida(p);
+    await ricarica(p);
+    assert.deepEqual(await posti(p), [0, 2, 1]);
+  },
+  "importare crea una nuova classe con disposizioni usate e blocchi": async (p) => {
+    await genera(p);
+    await p.click("#btnUsata");
+    await p.locator(".lockBtn").first().click();
+    await p.selectOption("#optCattedra", "basso");
+    const prima = await posti(p);
+    const [download] = await Promise.all([p.waitForEvent("download"), p.click("#btnExport")]);
+    assert.match(download.suggestedFilename(), /^disposizione_Classe-1_\d{8}_\d{4}\.txt$/);
+    await p.setInputFiles("#fileImport", await download.path());
+    await p.waitForFunction(() => classe.nome === "Classe 1 (2)");
+    assert.deepEqual(await posti(p), prima);
+    assert.equal(await p.locator(".archivioVoce").count(), 1);
+    assert.equal(await p.locator(".cell.locked").count(), 1);
+    assert.equal(await p.inputValue("#optCattedra"), "basso");
+    assert.equal(await p.locator("#classeSelect option").count(), 2);
+  },
+  "importa i file delle versioni precedenti": async (p) => {
+    await p.setInputFiles("#fileImport", path.join(__dirname, "..", "export", "disposizione_classe_20260427_2013.txt"));
+    await p.waitForFunction(() => state.posti);
+    assert.deepEqual((await posti(p)).slice(0, 5), [12, 2, 4, 11, 17]);
+    await valida(p);
+  },
+  "la cattedra segue l'opzione anche in stampa": async (p) => {
+    await genera(p);
+    await p.emulateMedia({ media: "print" });
+    const sopra = () => p.evaluate(() =>
+      $("cattedra").getBoundingClientRect().top < $("classGrid").getBoundingClientRect().top);
+    assert.ok(await p.isVisible("#cattedra"));
+    assert.equal(await sopra(), true);
+    assert.equal(await p.locator(".lockBtn").first().isVisible(), false);
+    assert.equal(await p.isVisible("#archivio"), false);
+    await p.emulateMedia({ media: "screen" });
+    await p.selectOption("#optCattedra", "basso");
+    assert.equal(await sopra(), false);
+    await p.selectOption("#optCattedra", "no");
+    assert.equal(await p.isVisible("#cattedra"), false);
+  },
 };
 
 (async () => {
@@ -168,11 +287,17 @@ const tests = {
     await ctx.route(/^https?:/, (r) => r.abort()); // nessun controllo aggiornamenti
     const p = await ctx.newPage();
     const dialoghi = [], errori = [];
-    p.on("dialog", (d) => { dialoghi.push(d.message()); d.dismiss(); });
+    // risposte: cosa rispondere ai prossimi confirm/prompt; gli altri dialoghi sono imprevisti
+    const risposte = [];
+    p.on("dialog", (d) => {
+      if (risposte.length) return d.accept(risposte.shift());
+      dialoghi.push(d.message());
+      d.dismiss();
+    });
     p.on("pageerror", (e) => errori.push(e.message));
     try {
       await p.goto(pathToFileURL(path.resolve(FILE)).href);
-      await fn(p, dialoghi);
+      await fn(p, dialoghi, risposte);
       assert.deepEqual(errori, []);
       assert.deepEqual(dialoghi, []);
       console.log("ok   ", nome);

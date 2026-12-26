@@ -19,6 +19,8 @@ La generazione avviene in un **Web Worker** separato (non blocca il browser) in 
 1. **Shuffle casuale** — mescola gli studenti e verifica i vincoli; veloce per vincoli laschi (fino a 500.000 tentativi o 60% del timeout)
 2. **Backtracking con random restart** — esplora sistematicamente le assegnazioni; gli studenti con più vincoli vengono piazzati per primi; include forward checking per le vicinanze obbligatorie
 
+Se ci sono disposizioni usate, la soluzione trovata viene poi migliorata con scambi casuali (al massimo 2 secondi) per rispettare la rotazione. I vincoli restano sempre rispettati.
+
 I vincoli palesemente impossibili vengono segnalati prima di iniziare la ricerca.
 
 Timeout: **15 secondi** totali. Se non si trova una soluzione viene mostrato un messaggio con suggerimenti per allentare i vincoli.
@@ -36,6 +38,10 @@ Timeout: **15 secondi** totali. Se non si trova una soluzione viene mostrato un 
 - **Layout banchi personalizzabile** — griglia con celle assegnabili (`1`), non assegnabili (`0`) e corridoi (`c`), con editor visuale click-to-toggle e pulsanti per aggiungere/rimuovere righe e colonne
 - **Lista alunni** opzionale con nomi visualizzati in anteprima e nei builder
 - **Scambio manuale** — click su due banchi nell'anteprima per scambiare gli alunni
+- **Rotazione dei posti** — tiene conto delle disposizioni già usate: evita gli stessi vicini di banco e non rimette in fondo chi c'è già stato
+- **Blocco dei posti** — il lucchetto su un banco tiene l'alunno dov'è quando si rigenera
+- **Più classi** — ogni classe conserva i propri alunni, vincoli, banchi e disposizioni usate
+- **Cattedra** nell'anteprima e nel PDF, in alto o in basso
 - **Navigazione cronologia** — pulsanti Precedente / Successiva per tornare alle disposizioni precedenti
 - **Esportazione** in file `.txt` con tutti gli input e l'output (numerico e con nomi)
 - **Importazione** da file `.txt` esportato in precedenza (con compatibilità verso i vecchi file con "Coppie non permesse")
@@ -192,6 +198,8 @@ Ogni riga del campo testuale ha il formato `A:RN` (riga N) o `A:CN` (colonna N).
 - **Mostra nomi in anteprima** — mostra nome e numero nelle celle dell'anteprima
 - **Controlla anche tra file** — i gruppi non ammessi vengono verificati anche tra banchi davanti/dietro/diagonali (oltre che nella stessa fila)
 - **Corridoio conta come vicino** — considera vicini due alunni separati da un `c` (schema 1-c-1); vale solo per i gruppi non ammessi
+- **Ruota i posti** — tiene conto delle disposizioni usate (vedi sotto)
+- **Cattedra** — in alto, in basso o nascosta; la riga più lontana dalla cattedra è il "fondo" per la rotazione
 
 ---
 
@@ -209,14 +217,27 @@ Se i vincoli sono stringenti il motore passa automaticamente da shuffle casuale 
 - **Click su un secondo banco** → scambia i due alunni
 - Lo stato dei vincoli si aggiorna automaticamente dopo ogni scambio
 - Banchi con vincoli violati evidenziati in **rosso** (gruppi non ammessi), **arancione** (vicinanze obbligatorie), **blu** (posti fissi) o **viola** (vincoli riga/colonna)
+- **Lucchetto** su un banco → l'alunno resta lì quando si rigenera; **Sblocca tutti** toglie tutti i blocchi
+
+#### Rotazione dei posti
+
+Quando si mette in pratica una disposizione, premere **Segna come usata**. Le disposizioni successive evitano, per quanto i vincoli lo permettono, i vicini di banco già avuti, il fondo per chi c'è già stato e lo stesso banco. Le più recenti contano di più. Sotto lo stato dei vincoli è indicato che cosa si ripete.
+
+Click su una data per rivedere una disposizione usata, **×** per toglierla. Se la lista viene rinumerata, gli alunni sono riconosciuti dal nome.
 
 ---
 
 ### 10. Esportare e importare
 
-- **Esporta (testo)** → scarica `disposizione_classe.txt` con tutti gli input e la disposizione
-- **Importa…** → ricarica un file esportato in precedenza, ripristinando input e disposizione
+- **Esporta (testo)** → scarica un file `.txt` con il nome della classe, tutti gli input, la disposizione e le disposizioni usate
+- **Importa…** → crea una nuova classe da un file esportato in precedenza, senza toccare quella aperta
 - I vecchi file esportati con "Coppie non permesse" vengono convertiti automaticamente in gruppi da 2 al momento dell'importazione
+
+---
+
+### 11. Più classi
+
+In cima alla pagina si sceglie la classe aperta. **+ Nuova classe** ne crea una vuota con gli stessi banchi di quella aperta; **Rinomina** ed **Elimina** agiscono su quella aperta. Il salvataggio è automatico e resta nel browser di quel computer: per spostare una classe altrove usare Esporta e Importa.
 
 ---
 
@@ -228,6 +249,7 @@ Se i vincoli sono stringenti il motore passa automaticamente da shuffle casuale 
 
 | Versione | Data | Descrizione |
 |---|---|---|
+| **1.4** | 2026-12-26 | Rotazione dei posti, blocco dei posti, più classi salvate, cattedra nel PDF |
 | **1.3** | 2026-12-25 | Correzioni: validità e autosalvataggio sempre aggiornati, vincoli impossibili segnalati subito, numerazione con salti |
 | **1.2** | 2026-05-06 | Editor visuale del layout (griglia click-to-toggle, + Riga / − Riga / + Col / − Col) |
 | **1.1** | 2026-05-03 | Posti fissi, vincoli riga/colonna, ripristino automatico sessione da localStorage |

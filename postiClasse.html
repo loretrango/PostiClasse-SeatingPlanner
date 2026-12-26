@@ -329,6 +329,41 @@
       color:var(--text);
     }
 
+    .lockBtn{
+      position:absolute;top:2px;right:3px;
+      background:none;border:none;cursor:pointer;
+      font-size:13px;line-height:1;padding:3px;
+      opacity:.3;filter:grayscale(1);
+    }
+    .lockBtn:hover,.lockBtn:focus-visible{opacity:.8}
+    .cell.locked{box-shadow:inset 0 0 0 2px #ca8a04}
+    .cell.locked .lockBtn{opacity:1;filter:none}
+
+    .aula{display:flex;flex-direction:column;gap:14px;width:fit-content}
+    .aula.cattedraBasso{flex-direction:column-reverse}
+    .cattedra{
+      align-self:center;
+      min-width:190px;padding:8px 20px;
+      border:2px solid #92400e;border-radius:6px;
+      background:#fef3c7;color:#78350f;
+      font-size:13px;font-weight:800;letter-spacing:.12em;text-align:center;text-transform:uppercase;
+    }
+
+    #classeSelect,#optCattedra{
+      border:1px solid var(--line);border-radius:10px;
+      padding:9px 10px;background:#fff;color:var(--text);font-size:14px;
+    }
+    #classeSelect{font-weight:700;max-width:320px}
+    .archivio{display:flex;flex-wrap:wrap;gap:6px}
+    .archivioVoce{
+      display:inline-flex;align-items:center;gap:4px;
+      background:#f0fdfa;border:1px solid #5eead4;border-radius:20px;
+      padding:2px 7px 2px 4px;font-size:12px;color:#115e59;
+    }
+    .archivioVoce button{background:none;border:none;color:inherit;cursor:pointer;font-size:12px;padding:3px 5px}
+    .archivioVoce .archivioMostra:hover{text-decoration:underline}
+    .archivioVoce .archivioTogli{font-size:15px;line-height:1}
+
     @keyframes pulse{0%,100%{opacity:1}50%{opacity:.5}}
     .generating{animation:pulse 1.2s ease-in-out infinite}
 
@@ -371,6 +406,9 @@
       .printOnly{display:flex;align-items:baseline;gap:16px;margin-bottom:10px}
       .printTitle{font-size:15px;font-weight:800}
       .printMeta{font-size:12px;color:#6b7280}
+      .noPrint,.lockBtn{display:none!important}
+      .cell.locked{box-shadow:none}
+      .cattedra{-webkit-print-color-adjust:exact;print-color-adjust:exact}
       .cell{
         -webkit-print-color-adjust:exact;
         print-color-adjust:exact;
@@ -403,6 +441,18 @@
 </header>
 
 <main class="stack">
+
+  <!-- CLASSI -->
+  <section class="card">
+    <div class="row">
+      <label for="classeSelect" class="fit" style="margin:0"><b>Classe</b></label>
+      <select id="classeSelect" class="fit"></select>
+      <button class="btn secondary fit" id="btnNuovaClasse">+ Nuova classe</button>
+      <button class="btn secondary fit" id="btnRinominaClasse">Rinomina</button>
+      <button class="btn cancel fit" id="btnEliminaClasse">Elimina</button>
+      <span class="hint">Ogni classe conserva alunni, vincoli, banchi e disposizioni usate.</span>
+    </div>
+  </section>
 
   <!-- INPUT -->
   <section class="card stack">
@@ -549,6 +599,20 @@
         <input type="checkbox" id="optCorridor">
         Corridoio conta come vicino (1-c-1)
       </label>
+
+      <label class="chk">
+        <input type="checkbox" id="optRotazione" checked>
+        Ruota i posti: evita i vicini di banco gi&agrave; avuti e non rimette in fondo chi c&rsquo;&egrave; gi&agrave; stato (conta le disposizioni segnate come usate)
+      </label>
+
+      <label class="chk" style="align-items:center">
+        Cattedra
+        <select id="optCattedra">
+          <option value="alto">davanti alla prima riga (in alto)</option>
+          <option value="basso">davanti all&rsquo;ultima riga (in basso)</option>
+          <option value="no">non mostrarla</option>
+        </select>
+      </label>
     </div>
 
     <div class="row" style="margin-top:10px">
@@ -566,7 +630,8 @@
 
     <div class="hint" style="margin-top:4px">
       Premi &#x201C;Genera disposizione&#x201D; per creare una disposizione.
-      Poi fai click su due banchi nell&#x2019;anteprima per scambiare gli alunni.
+      Poi fai click su due banchi nell&#x2019;anteprima per scambiare gli alunni,
+      o sul lucchetto di un banco per tenere l&#x2019;alunno dov&#x2019;&egrave; quando rigeneri.
     </div>
 
   </section>
@@ -575,21 +640,34 @@
   <section class="card stack">
     <div class="status" id="status"></div>
     <div class="hint" id="statusDetails"></div>
+    <div class="hint" id="rotazioneInfo"></div>
     <div class="stats" id="stats"></div>
   </section>
 
   <!-- PREVIEW -->
   <section class="card previewWrap" id="previewCard">
     <div class="printOnly">
-      <span class="printTitle">Disposizione posti in classe</span>
+      <span class="printTitle" id="printTitle">Disposizione posti in classe</span>
       <span class="printMeta" id="printDate"></span>
     </div>
     <div class="row" style="justify-content:space-between">
       <h2>Anteprima</h2>
-      <div class="hint">Click su due banchi per scambiare &mdash; c=corridoio, 0=non assegnabile</div>
+      <div class="hint noPrint">Click su due banchi per scambiare, sul lucchetto per bloccare un alunno al suo posto</div>
     </div>
     <div class="preview">
-      <div class="classGrid" id="classGrid"></div>
+      <div class="aula" id="aula">
+        <div class="cattedra" id="cattedra">Cattedra</div>
+        <div class="classGrid" id="classGrid"></div>
+      </div>
+    </div>
+    <div class="row noPrint">
+      <button class="btn secondary fit" id="btnUsata" disabled>Segna come usata</button>
+      <button class="btn secondary fit" id="btnSbloccaTutti" style="display:none"></button>
+    </div>
+    <div class="noPrint">
+      <label><b>Disposizioni usate</b></label>
+      <div class="archivio" id="archivio"></div>
+      <div class="hint" id="archivioVuoto">Quando metti in pratica una disposizione, premi &ldquo;Segna come usata&rdquo;: le prossime ne terranno conto.</div>
     </div>
   </section>
 
@@ -601,7 +679,7 @@
 </main>
 
 <script>
-const VERSION = "1.3";
+const VERSION = "1.4";
 
 document.getElementById("versionBadge").textContent = "v" + VERSION;
 
@@ -1038,7 +1116,7 @@ function workerMain() {
   }
 
   self.onmessage = function(e) {
-    const { students: allStudents, numPosti, antAdjPairs, antAdjByIndex, vicAdjByIndex, antipatie, vicinanze, postiBloccati, timeoutMs } = e.data;
+    const { students: allStudents, numPosti, antAdjPairs, antAdjByIndex, vicAdjByIndex, antipatie, vicinanze, postiBloccati, rotazione, timeoutMs } = e.data;
     globalStart = Date.now();
 
     /* Lookup rapido antipatie */
@@ -1056,9 +1134,78 @@ function workerMain() {
     const halfDeadline = globalStart + Math.floor(timeoutMs * 0.6);
     const fullDeadline = globalStart + timeoutMs;
 
+    /* ═══════ FASE 3: rotazione. Parte da una disposizione valida e la migliora con scambi
+       casuali (simulated annealing); restituisce sempre una disposizione valida. ═══════ */
+    function migliora(iniziale) {
+      const { coppie, fondo, postiFondo, stessoPosto } = rotazione;
+      const inFondo = new Set(postiFondo);
+      const orizzontali = [];
+      vicAdjByIndex.forEach((vicini, i) => vicini.forEach(j => { if (i < j) orizzontali.push([i, j]); }));
+      const ammessi = new Map(Object.entries(postiBloccati).map(([s, idxs]) => [Number(s), new Set(idxs)]));
+      const puoStare = (s, i) => s === 0 || !ammessi.has(s) || ammessi.get(s).has(i);
+      const obblighi = Object.entries(vicinanze).map(([s, list]) => [Number(s), list]);
+
+      const costoRotazione = (p) => {
+        let c = 0;
+        for (const [i, j] of orizzontali) {
+          if (p[i] !== 0 && p[j] !== 0) c += coppie[Math.min(p[i], p[j]) + "," + Math.max(p[i], p[j])] || 0;
+        }
+        for (let i = 0; i < p.length; i++) {
+          if (p[i] === 0) continue;
+          if (inFondo.has(i)) c += fondo[p[i]] || 0;
+          c += stessoPosto[p[i] + "," + i] || 0;
+        }
+        return c;
+      };
+      const violazioni = (p) => {
+        let v = 0;
+        for (const [i, j] of antAdjPairs) if (p[i] !== 0 && p[j] !== 0 && isAnti(p[i], p[j])) v++;
+        for (const [s, list] of obblighi) {
+          if (!vicAdjByIndex[p.indexOf(s)].some(j => list.includes(p[j]))) v++;
+        }
+        return v;
+      };
+
+      let migliore = [...iniziale], costoMigliore = costoRotazione(iniziale);
+      const fine = Math.min(fullDeadline, Date.now() + 2000);
+      const PASSI = 40000, PESO_VIOLAZIONE = 12;
+      for (let giro = 0; giro < 4 && costoMigliore > 1e-9; giro++) {
+        const p = [...migliore];
+        let energia = costoMigliore;
+        for (let k = 0; k < PASSI; k++) {
+          if (k % 500 === 0 && Date.now() > fine) return migliore;
+          const i = Math.floor(Math.random() * numPosti), j = Math.floor(Math.random() * numPosti);
+          if (p[i] === p[j] || !puoStare(p[i], j) || !puoStare(p[j], i)) continue;
+          [p[i], p[j]] = [p[j], p[i]];
+          const v = violazioni(p), costo = costoRotazione(p);
+          const nuova = costo + v * PESO_VIOLAZIONE;
+          const temperatura = 4 * Math.pow(0.02, k / PASSI);
+          if (nuova <= energia || Math.random() < Math.exp((energia - nuova) / temperatura)) {
+            energia = nuova;
+            if (v === 0 && costo < costoMigliore) {
+              migliore = [...p];
+              costoMigliore = costo;
+              if (costo <= 1e-9) break;
+            }
+          } else {
+            [p[i], p[j]] = [p[j], p[i]];
+          }
+        }
+      }
+      return migliore;
+    }
+
     /* ═══════ FASE 1: Random Shuffle (veloce per vincoli laschi) ═══════ */
-    const posti = [...allStudents];
-    while (posti.length < numPosti) posti.push(0);
+    /* Chi ha un solo posto ammesso ci va subito: si mescolano solo gli altri. */
+    const posti = new Array(numPosti).fill(0);
+    const fissati = new Set();
+    for (const s of allStudents) {
+      const ammessi = postiBloccati[s];
+      if (ammessi && ammessi.length === 1) { posti[ammessi[0]] = s; fissati.add(s); }
+    }
+    const postiLiberi = posti.map((s, i) => s === 0 ? i : -1).filter(i => i !== -1);
+    const daMescolare = allStudents.filter(s => !fissati.has(s));
+    while (daMescolare.length < postiLiberi.length) daMescolare.push(0);
 
     let shuffleAttempts = 0;
     const maxShuffleAttempts = 500000;
@@ -1073,7 +1220,8 @@ function workerMain() {
           timeMs: Date.now() - globalStart
         });
       }
-      shuffle(posti);
+      shuffle(daMescolare);
+      postiLiberi.forEach((posto, k) => { posti[posto] = daMescolare[k]; });
       if (checkAntipatie(posti, antAdjPairs, antiSet) &&
           checkVicinanze(posti, vicAdjByIndex, vicinanze) &&
           checkPostiBloccati(posti, postiBloccati)) {
@@ -1084,7 +1232,7 @@ function workerMain() {
 
     if (shuffleFound) {
       self.postMessage({
-        type: "result", posti: [...posti],
+        type: "result", posti: rotazione ? migliora(posti) : [...posti],
         method: "shuffle", shuffleAttempts, btIterations: 0,
         timeMs: Date.now() - globalStart, timedOut: false
       });
@@ -1240,13 +1388,16 @@ function workerMain() {
       }
     }
 
+    const timedOut = !btFound && Date.now() >= fullDeadline;
+    if (btFound && rotazione) resultSeats = migliora(resultSeats);
+
     self.postMessage({
       type: "result",
       posti: resultSeats,
       method: btFound ? "backtracking" : "both",
       shuffleAttempts, btIterations,
       timeMs: Date.now() - globalStart,
-      timedOut: !btFound && Date.now() >= fullDeadline
+      timedOut
     });
   };
 }
@@ -1270,6 +1421,8 @@ let state = {
   rigaColonna: {},
   selectedSeatIndex: null,
   violatedStudents: null,
+  bloccati: [],  // alunni da lasciare al loro posto quando si rigenera
+  archivio: [],  // disposizioni usate, dalla più vecchia: { data, layout, cattedra, posti, nomi }
   history: [],
   historyIndex: -1
 };
@@ -1278,7 +1431,8 @@ function cloneState() {
   return {
     layoutRows: [...state.layoutRows],
     posti: [...state.posti],
-    studentNames: { ...state.studentNames }
+    studentNames: { ...state.studentNames },
+    bloccati: [...state.bloccati]
   };
 }
 
@@ -1303,6 +1457,7 @@ function applySnapshot(snap) {
   state.layoutRows = [...snap.layoutRows];
   state.posti = [...snap.posti];
   state.studentNames = { ...snap.studentNames };
+  state.bloccati = [...snap.bloccati];
   state.selectedSeatIndex = null;
 
   $("output").textContent = "Disposizione dei posti (0=vuoto):\n\n" + formatDisposizione(state.posti, state.layoutRows);
@@ -1314,6 +1469,11 @@ function applySnapshot(snap) {
 
 /** ===================== PREVIEW ===================== **/
 function drawPreview() {
+  const cattedra = $("optCattedra").value;
+  $("aula").classList.toggle("cattedraBasso", cattedra === "basso");
+  $("cattedra").style.display = state.layoutRows && cattedra !== "no" ? "" : "none";
+  renderArchivio();
+
   const host = $("classGrid");
   host.innerHTML = "";
   if (!state.layoutRows) return;
@@ -1371,6 +1531,18 @@ function drawPreview() {
 
       cell.appendChild(n);
       cell.appendChild(label);
+      if (s !== 0) {
+        const bloccato = state.bloccati.includes(s);
+        const lock = document.createElement("button");
+        lock.className = "lockBtn";
+        lock.textContent = bloccato ? "\u{1F512}" : "\u{1F513}";
+        lock.title = bloccato ? "Sblocca: potrà cambiare posto" : "Blocca: resta qui quando rigeneri";
+        lock.setAttribute("aria-label", `${lock.title} (posto ${seatNo})`);
+        lock.setAttribute("aria-pressed", String(bloccato));
+        lock.addEventListener("click", (e) => { e.stopPropagation(); toggleBlocco(s); });
+        cell.classList.toggle("locked", bloccato);
+        cell.appendChild(lock);
+      }
       cell.addEventListener("click", () => onSeatClick(seatIndex));
       host.appendChild(cell);
 
@@ -1403,6 +1575,231 @@ function onSeatClick(seatIndex) {
   drawPreview();
   refreshValidation();
   saveToStorage();
+}
+
+/** ===================== BLOCCO DEI POSTI ===================== **/
+function setBloccati(bloccati) {
+  state.bloccati = bloccati;
+  if (state.historyIndex >= 0) state.history[state.historyIndex] = cloneState();
+  drawPreview();
+  saveToStorage();
+}
+
+function toggleBlocco(s) {
+  setBloccati(state.bloccati.includes(s) ? state.bloccati.filter(x => x !== s) : [...state.bloccati, s]);
+}
+
+/* Coordinate [riga, colonna] dei posti assegnabili, nell'ordine di numerazione. */
+function coordinatePosti(layoutRows) {
+  return layoutRows.flatMap((row, r) => [...row].flatMap((ch, c) => ch === "1" ? [[r, c]] : []));
+}
+
+/* Restringe i posti ammessi degli alunni bloccati al banco che occupano ora.
+   Il layout può essere cambiato: il banco si ritrova dalla riga e dalla colonna. */
+function applicaBlocchi(allowedSeats, students, layoutRows, names) {
+  if (!state.posti) return;
+  const vecchi = coordinatePosti(state.layoutRows);
+  const nuovi = coordinatePosti(layoutRows).map(String);
+  const errors = [];
+  const label = (s) => names[s] ? `${s} (${names[s]})` : String(s);
+  for (const s of state.bloccati) {
+    const attuale = state.posti.indexOf(s);
+    if (attuale === -1 || !students.includes(s)) continue;
+    const posto = nuovi.indexOf(String(vecchi[attuale]));
+    if (posto === -1) {
+      errors.push(`${label(s)} è bloccato a un banco che non c'è più nel layout: sbloccalo.`);
+    } else if (allowedSeats[s] && !allowedSeats[s].includes(posto)) {
+      errors.push(`${label(s)} è bloccato al posto ${posto + 1}, ma i suoi vincoli non lo permettono: sbloccalo o cambia i vincoli.`);
+    } else {
+      allowedSeats[s] = [posto];
+    }
+  }
+  if (errors.length === 0) {
+    const conflitto = findSeatConflict(new Map(Object.entries(allowedSeats).map(([s, p]) => [Number(s), p])));
+    if (conflitto) {
+      errors.push(`Con i posti bloccati non resta un banco per tutti: ${conflitto.students.map(label).join(", ")}. Sblocca qualcuno.`);
+    }
+  }
+  if (errors.length) throw new Error(errors.join("\n"));
+}
+
+/** ===================== DISPOSIZIONI USATE E ROTAZIONE ===================== **/
+/* Scarta le voci non valide: l'archivio può arrivare da un file modificato a mano. */
+function pulisciArchivio(archivio) {
+  if (!Array.isArray(archivio)) return [];
+  return archivio.flatMap((v) => {
+    try {
+      const layoutRows = parseLayout(v.layout);
+      const posti = v.posti.map(Number);
+      if (posti.length !== coordinatePosti(layoutRows).length || !posti.every(x => Number.isInteger(x) && x >= 0)) return [];
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(v.data)) return [];
+      const nomi = {};
+      for (const [s, nome] of Object.entries(v.nomi || {})) nomi[s] = String(nome);
+      return [{ data: v.data, layout: layoutRows.join("\n"), cattedra: v.cattedra === "basso" ? "basso" : "alto", posti, nomi }];
+    } catch (e) { return []; }
+  });
+}
+
+/* Posti di una disposizione usata, con i numeri attuali degli alunni: se la lista è stata
+   rinumerata si seguono i nomi. Chi non è più in classe diventa 0. */
+function postiConNumeriAttuali(voce, names) {
+  const chiave = (nome) => nome.trim().toLowerCase().replace(/\s+/g, " ");
+  const numeri = Object.keys(names).map(Number);
+  if (numeri.length === 0) return [...voce.posti];
+  const perNome = new Map();
+  for (const s of numeri) {
+    const k = chiave(names[s]);
+    perNome.set(k, perNome.has(k) ? null : s); // null = omonimi
+  }
+  const nomiVoce = new Set(Object.values(voce.nomi).map(chiave));
+  return voce.posti.map((s) => {
+    if (s === 0) return 0;
+    const prima = voce.nomi[s] && chiave(voce.nomi[s]);
+    const ora = names[s] && chiave(names[s]);
+    if (!prima || prima === ora) return ora ? s : 0;
+    if (perNome.get(prima)) return perNome.get(prima);
+    return ora && !nomiVoce.has(ora) ? s : 0; // nome corretto o completato
+  });
+}
+
+/* Indici dei posti nella riga più lontana dalla cattedra. */
+function postiInFondo(layoutRows, cattedra) {
+  const righe = coordinatePosti(layoutRows).map(([r]) => r);
+  const prima = Math.min(...righe), ultima = Math.max(...righe);
+  if (prima === ultima) return [];
+  const fondo = cattedra === "basso" ? prima : ultima;
+  return righe.flatMap((r, i) => r === fondo ? [i] : []);
+}
+
+function coppieVicine(posti, layoutRows) {
+  const out = [];
+  costruisciAdiacenzeVicinanze(layoutRows).adjacencyByIndex.forEach((vicini, i) => {
+    for (const j of vicini) {
+      if (i < j && posti[i] && posti[j]) out.push(`${Math.min(posti[i], posti[j])},${Math.max(posti[i], posti[j])}`);
+    }
+  });
+  return out;
+}
+
+/* Costi per il worker: le disposizioni più recenti pesano di più. */
+function costiRotazione(layoutRows, names) {
+  if (!$("optRotazione").checked || state.archivio.length === 0) return null;
+  const coppie = {}, fondo = {}, stessoPosto = {};
+  const somma = (obj, k, v) => { obj[k] = (obj[k] || 0) + v; };
+  state.archivio.forEach((voce, k) => {
+    const peso = Math.pow(0.85, state.archivio.length - 1 - k);
+    const righe = parseLayout(voce.layout);
+    const posti = postiConNumeriAttuali(voce, names);
+    for (const c of coppieVicine(posti, righe)) somma(coppie, c, 4 * peso);
+    for (const i of postiInFondo(righe, voce.cattedra)) if (posti[i]) somma(fondo, posti[i], 3 * peso);
+    if (voce.layout === layoutRows.join("\n")) {
+      posti.forEach((s, i) => { if (s) somma(stessoPosto, `${s},${i}`, peso); });
+    }
+  });
+  return { coppie, fondo, stessoPosto, postiFondo: postiInFondo(layoutRows, $("optCattedra").value) };
+}
+
+/* Posizione nell'archivio della disposizione mostrata, -1 se non è segnata come usata. */
+function indiceUsata() {
+  if (!state.posti) return -1;
+  const layout = state.layoutRows.join("\n");
+  return state.archivio.findIndex(v =>
+    v.layout === layout && String(postiConNumeriAttuali(v, state.studentNames)) === String(state.posti));
+}
+
+function descriviRotazione(precedenti) {
+  const nome = (s) => state.studentNames[s] || String(s);
+  const elenco = (voci) => voci.slice(0, 6).join(", ") + (voci.length > 6 ? ` e altri ${voci.length - 6}` : "");
+  const giaVicini = new Set(precedenti.flatMap(v =>
+    coppieVicine(postiConNumeriAttuali(v, state.studentNames), parseLayout(v.layout))));
+  const ripetute = coppieVicine(state.posti, state.layoutRows).filter(c => giaVicini.has(c))
+    .map((c) => {
+      const [a, b] = c.split(",").map(Number);
+      const richiesta = (state.vicinanze[a] || []).includes(b) || (state.vicinanze[b] || []).includes(a);
+      return `${nome(a)} e ${nome(b)}` + (richiesta ? " (vicinanza obbligatoria)" : "");
+    });
+
+  const ultima = precedenti[precedenti.length - 1];
+  const postiUltima = postiConNumeriAttuali(ultima, state.studentNames);
+  const eranoInFondo = new Set(postiInFondo(parseLayout(ultima.layout), ultima.cattedra).map(i => postiUltima[i]));
+  const ancoraInFondo = postiInFondo(state.layoutRows, $("optCattedra").value)
+    .map(i => state.posti[i]).filter(s => s && eranoInFondo.has(s)).map(nome);
+
+  return "Rotazione: "
+    + (ripetute.length ? `già stati vicini di banco: ${elenco(ripetute)}` : "nessuna coppia di vicini di banco già vista")
+    + "; "
+    + (ancoraInFondo.length ? `in fondo anche l'ultima volta: ${elenco(ancoraInFondo)}` : "nessuno in fondo per due volte di seguito")
+    + ".";
+}
+
+function dataItaliana(iso) {
+  return iso.split("-").reverse().join("/");
+}
+
+function renderArchivio() {
+  const usata = indiceUsata();
+  $("btnUsata").disabled = !state.posti || usata !== -1;
+  $("btnUsata").textContent = usata !== -1 ? "\u2714 Segnata come usata" : "Segna come usata";
+  $("btnSbloccaTutti").style.display = state.posti && state.bloccati.length ? "" : "none";
+  $("btnSbloccaTutti").textContent = `Sblocca tutti (${state.bloccati.length})`;
+
+  const precedenti = usata === -1 ? state.archivio : state.archivio.slice(0, usata);
+  $("rotazioneInfo").textContent =
+    state.posti && $("optRotazione").checked && precedenti.length ? descriviRotazione(precedenti) : "";
+
+  const host = $("archivio");
+  host.innerHTML = "";
+  $("archivioVuoto").style.display = state.archivio.length ? "none" : "";
+  state.archivio.forEach((voce, i) => {
+    const el = document.createElement("span");
+    el.className = "archivioVoce";
+    const mostra = document.createElement("button");
+    mostra.className = "archivioMostra";
+    mostra.textContent = dataItaliana(voce.data);
+    mostra.title = "Mostra questa disposizione";
+    mostra.addEventListener("click", () => mostraUsata(voce));
+    const togli = document.createElement("button");
+    togli.className = "archivioTogli";
+    togli.textContent = "×";
+    togli.title = "Togli dalle disposizioni usate";
+    togli.setAttribute("aria-label", `${togli.title} (${dataItaliana(voce.data)})`);
+    togli.addEventListener("click", () => {
+      if (!confirm(`Togliere la disposizione del ${dataItaliana(voce.data)} da quelle usate?`)) return;
+      state.archivio.splice(i, 1);
+      drawPreview();
+      saveToStorage();
+    });
+    el.append(mostra, togli);
+    host.appendChild(el);
+  });
+}
+
+function segnaUsata() {
+  if (!state.posti || indiceUsata() !== -1) return;
+  const d = new Date();
+  const data = [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-");
+  state.archivio.push({
+    data,
+    layout: state.layoutRows.join("\n"),
+    cattedra: $("optCattedra").value === "basso" ? "basso" : "alto",
+    posti: [...state.posti],
+    nomi: { ...state.studentNames }
+  });
+  drawPreview();
+  saveToStorage();
+}
+
+function mostraUsata(voce) {
+  if (currentWorker) return;
+  let nomi = state.studentNames;
+  try { nomi = parseStudentList($("lista").value); } catch (e) {}
+  applySnapshot({
+    layoutRows: parseLayout(voce.layout),
+    posti: postiConNumeriAttuali(voce, nomi),
+    studentNames: nomi,
+    bloccati: []
+  });
+  pushHistory();
 }
 
 /** ===================== VALIDAZIONE ===================== **/
@@ -1619,6 +2016,7 @@ function generaClick() {
       validateConstraints(students, allAntipatie, vicinanze, postiBloccatiRaw, rcRaw, layoutRows, names);
     if (errors.length) throw new Error(errors.join("\n"));
     if (warnings.length) console.warn("Avvisi vincoli:", warnings);
+    applicaBlocchi(allowedSeats, students, layoutRows, names);
 
     const ant = costruisciAdiacenze(layoutRows, optRows, optCorridor);
     const vic = costruisciAdiacenzeVicinanze(layoutRows);
@@ -1656,6 +2054,7 @@ function generaClick() {
         $("output").textContent = timedOut
           ? "Timeout: non \u00E8 stata trovata una disposizione entro il tempo limite.\nProva a ridurre i vincoli o modificare il layout."
           : "Non esiste una disposizione compatibile con i vincoli indicati.\nRiduci i vincoli o modifica il layout dei banchi.";
+        if (state.bloccati.length) $("output").textContent += "\nPuoi anche sbloccare qualche posto.";
         if (state.posti) $("output").textContent += "\n\nL'anteprima mostra ancora la disposizione precedente.";
         refreshValidation();
         updateHistoryButtons();
@@ -1669,6 +2068,7 @@ function generaClick() {
       state.vicinanze = vicinanze;
       state.postiBloccati = postiBloccatiRaw;
       state.rigaColonna = rcRaw;
+      state.bloccati = state.bloccati.filter(s => posti.includes(s));
       state.selectedSeatIndex = null;
 
       $("output").textContent = "Disposizione dei posti (0=vuoto):\n\n" + formatDisposizione(posti, layoutRows);
@@ -1694,6 +2094,7 @@ function generaClick() {
       antipatie: allAntipatie,
       vicinanze,
       postiBloccati: allowedSeats,
+      rotazione: costiRotazione(layoutRows, names),
       timeoutMs: 15000
     });
 
@@ -1703,6 +2104,13 @@ function generaClick() {
 }
 
 /** ===================== EXPORT / IMPORT ===================== **/
+/* Es. disposizione_1A_20261226_1030 */
+function nomeFile(d) {
+  const due = (n) => String(n).padStart(2, "0");
+  const nome = classe.nome.replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "") || "classe";
+  return `disposizione_${nome}_${d.getFullYear()}${due(d.getMonth() + 1)}${due(d.getDate())}_${due(d.getHours())}${due(d.getMinutes())}`;
+}
+
 function exportAll() {
   try {
     const nStr = String(getStudentIds().length || "");
@@ -1726,6 +2134,9 @@ function exportAll() {
 
     const content =
 `Esportato il: ${ts}
+
+Classe:
+${classe.nome}
 
 === INPUT ===
 
@@ -1753,6 +2164,8 @@ ${lista}
 Opzioni (solo gruppi non ammessi):
 Controlla anche tra file: ${$("optRows").checked}
 Corridoio conta come vicino (1-c-1): ${$("optCorridor").checked}
+Ruota i posti: ${$("optRotazione").checked}
+Cattedra: ${$("optCattedra").value}
 
 === OUTPUT NUMERICO ===
 
@@ -1761,19 +2174,19 @@ ${outNum}
 === OUTPUT CON NOMI ===
 
 ${outNames}
+
+=== DISPOSIZIONI USATE E POSTI BLOCCATI (non modificare) ===
+
+${JSON.stringify({ archivio: state.archivio, bloccati: state.bloccati })}
 `;
-    const fileTs = now.getFullYear()
-      + String(now.getMonth()+1).padStart(2,"0")
-      + String(now.getDate()).padStart(2,"0")
-      + "_" + String(now.getHours()).padStart(2,"0")
-      + String(now.getMinutes()).padStart(2,"0");
-    downloadText(`disposizione_classe_${fileTs}.txt`, content);
+    downloadText(`${nomeFile(now)}.txt`, content);
   } catch (e) {
     alert(String(e.message || e));
   }
 }
 
-function importFromText(txt) {
+/* Legge un file esportato e ne ricava i dati nel formato dell'autosalvataggio. */
+function datiDaTesto(txt) {
   const lines = txt.replaceAll("\r\n", "\n").split("\n");
 
   function findLabel(label) {
@@ -1804,9 +2217,11 @@ function importFromText(txt) {
     "Lista alunni:",
     "Opzioni (solo coppie non ammesse):",
     "Opzioni (solo gruppi non ammessi):",
+    "Classe:",
     "=== INPUT ===",
     "=== OUTPUT NUMERICO ===",
     "=== OUTPUT CON NOMI ===",
+    "=== DISPOSIZIONI USATE E POSTI BLOCCATI (non modificare) ===",
   ];
 
   const nBlock = readBlock("Numero di alunni:", labels) || "0";
@@ -1833,81 +2248,51 @@ function importFromText(txt) {
     if (ln.trim()) { nVal = ln.trim(); break; }
   }
 
-  $("lista").value = listaBlock;
-  updateNField();
-  if ($("nStudents").disabled) { /* N derived from list, nVal ignored */ }
-  else { $("nStudents").value = nVal; }
-  $("gruppiNonAmmessi").value = gruppiBlock;
-  $("vicinanze").value = vicBlock;
-  $("postiBloccati").value = blocBlock;
-  $("rigaColonna").value = rcBlock;
-  $("layout").value = layoutBlock;
-  refreshBuilders();
+  const dati = {
+    ...leggiDati(),
+    nome: readBlock("Classe:", labels),
+    lista: listaBlock,
+    nStudents: nVal,
+    gruppiNonAmmessi: gruppiBlock,
+    vicinanze: vicBlock,
+    postiBloccati: blocBlock,
+    rigaColonna: rcBlock,
+    layout: layoutBlock,
+    posti: null,
+    postiLayout: null,
+    archivio: [],
+    bloccati: [],
+  };
 
-  if (optBlock) {
-    for (const ln of optBlock.split("\n")) {
-      const lower = ln.toLowerCase();
-      if (lower.includes("controlla anche tra file")) {
-        const val = ln.split(":").pop().trim().toLowerCase();
-        $("optRows").checked = ["true", "1", "si", "sì", "yes"].includes(val);
-      }
-      if (lower.includes("corridoio conta come vicino")) {
-        const val = ln.split(":").pop().trim().toLowerCase();
-        $("optCorridor").checked = ["true", "1", "si", "sì", "yes"].includes(val);
-      }
-    }
+  for (const ln of optBlock.split("\n")) {
+    const lower = ln.toLowerCase();
+    const val = lower.split(":").pop().trim();
+    const attiva = ["true", "1", "si", "sì", "yes"].includes(val);
+    if (lower.includes("controlla anche tra file")) dati.optRows = attiva;
+    if (lower.includes("corridoio conta come vicino")) dati.optCorridor = attiva;
+    if (lower.includes("ruota i posti")) dati.optRotazione = attiva;
+    if (lower.startsWith("cattedra:")) dati.cattedra = val;
+  }
+
+  const posti = [];
+  for (const t of outNumBlock.replaceAll("||", " ").split(/\s+/).filter(Boolean)) {
+    if (t === ".") { posti.push(0); continue; }
+    const v = parseInt(t, 10);
+    if (Number.isInteger(v)) posti.push(v);
+  }
+  if (posti.length) {
+    dati.posti = posti;
+    dati.postiLayout = layoutBlock;
   }
 
   try {
-    const layoutRows = parseLayout(layoutBlock);
-    const expected = layoutRows.reduce((acc, r) => acc + [...r].filter(ch => ch === "1").length, 0);
-
-    const tokens = outNumBlock.replaceAll("||", " ").split(/\s+/).map(x => x.trim()).filter(Boolean);
-    const posti = [];
-    for (const t of tokens) {
-      if (t === ".") { posti.push(0); continue; }
-      const v = parseInt(t, 10);
-      if (Number.isInteger(v)) posti.push(v);
-    }
-
-    if (posti.length >= expected) {
-      state.layoutRows = layoutRows;
-      state.posti = posti.slice(0, expected);
-      state.studentNames = parseStudentList(listaBlock);
-      state.gruppi = parseGruppi(gruppiBlock);
-      state.vicinanze = parseVicinanze(vicBlock);
-      state.postiBloccati = parsePostiBloccati(blocBlock);
-      state.rigaColonna = parseRigaColonna(rcBlock);
-      state.selectedSeatIndex = null;
-
-      $("output").textContent = "Disposizione dei posti (0=vuoto):\n\n" + formatDisposizione(state.posti, state.layoutRows);
-      drawPreview();
-      validateCurrentArrangement();
-      state.history = [];
-      state.historyIndex = -1;
-      updateHistoryButtons();
-      pushHistory();
-      return;
-    }
+    const extra = JSON.parse(readBlock("=== DISPOSIZIONI USATE E POSTI BLOCCATI (non modificare) ===", labels) || "{}");
+    dati.archivio = extra.archivio;
+    dati.bloccati = extra.bloccati;
   } catch (e) {
-    console.warn("Import: impossibile ripristinare output numerico:", e);
+    console.warn("Import: disposizioni usate non leggibili:", e);
   }
-
-  state.layoutRows = null;
-  state.posti = null;
-  state.studentNames = {};
-  state.gruppi = [];
-  state.vicinanze = {};
-  state.selectedSeatIndex = null;
-  state.history = [];
-  state.historyIndex = -1;
-  updateHistoryButtons();
-
-  $("output").textContent = "";
-  $("classGrid").innerHTML = "";
-  $("status").textContent = "";
-  $("statusDetails").textContent = "";
-  $("stats").textContent = "";
+  return dati;
 }
 
 /** ===================== PAIR BUILDER ===================== **/
@@ -2536,69 +2921,143 @@ function removeGruppo(idx) {
 }
 
 /** ===================== AUTOSALVATAGGIO ===================== **/
-const STORAGE_KEY = "PostiClasse_autosave_v1";
+const OLD_STORAGE_KEY = "PostiClasse_autosave_v1"; // fino alla 1.3: una sola classe
+const ACTIVE_KEY = "PostiClasse_classe_attiva";
+const CLASS_PREFIX = "PostiClasse_classe:";        // una voce per classe, così due schede aperte non si sovrascrivono
 
+let classe = { id: nuovoId(), nome: "Classe 1" };
+
+function nuovoId() {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+}
+
+function leggiDati() {
+  return {
+    nome: classe.nome,
+    nStudents: $("nStudents").value,
+    vicinanze: $("vicinanze").value,
+    postiBloccati: $("postiBloccati").value,
+    rigaColonna: $("rigaColonna").value,
+    gruppiNonAmmessi: $("gruppiNonAmmessi").value,
+    layout: $("layout").value,
+    lista: $("lista").value,
+    optNames: $("optNames").checked,
+    optRows: $("optRows").checked,
+    optCorridor: $("optCorridor").checked,
+    optRotazione: $("optRotazione").checked,
+    cattedra: $("optCattedra").value,
+    posti: state.posti ? [...state.posti] : null,
+    postiLayout: state.posti ? state.layoutRows.join("\n") : null, // il campo layout può essere già cambiato
+    bloccati: [...state.bloccati],
+    archivio: state.archivio,
+  };
+}
+
+/* Restituisce false se il browser non permette di salvare. */
 function saveToStorage() {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({
-      nStudents: $("nStudents").value,
-      vicinanze: $("vicinanze").value,
-      postiBloccati: $("postiBloccati").value,
-      rigaColonna: $("rigaColonna").value,
-      gruppiNonAmmessi: $("gruppiNonAmmessi").value,
-      layout: $("layout").value,
-      lista: $("lista").value,
-      optNames: $("optNames").checked,
-      optRows: $("optRows").checked,
-      optCorridor: $("optCorridor").checked,
-      posti: state.posti ? [...state.posti] : null,
-      postiLayout: state.posti ? state.layoutRows.join("\n") : null, // il campo layout può essere già cambiato
-    }));
+    localStorage.setItem(CLASS_PREFIX + classe.id, JSON.stringify(leggiDati()));
+    localStorage.setItem(ACTIVE_KEY, classe.id);
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+function leggiClasse(id) {
+  try {
+    const dati = JSON.parse(localStorage.getItem(CLASS_PREFIX + id));
+    return dati && typeof dati === "object" ? dati : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+/* Classi salvate, in ordine di nome, più quella aperta se non è ancora salvata. */
+function elencoClassi() {
+  const out = [];
+  try {
+    for (const key of Object.keys(localStorage)) {
+      if (!key.startsWith(CLASS_PREFIX)) continue;
+      const id = key.slice(CLASS_PREFIX.length);
+      const dati = id !== classe.id && leggiClasse(id);
+      if (dati) out.push({ id, nome: dati.nome || "Senza nome" });
+    }
   } catch (e) {}
+  out.push(classe);
+  return out.sort((a, b) => a.nome.localeCompare(b.nome, "it", { numeric: true }));
+}
+
+/* Mostra una disposizione vuota: niente anteprima, storico, blocchi. */
+function azzeraDisposizione() {
+  Object.assign(state, {
+    layoutRows: null, posti: null, studentNames: {}, gruppi: [], vicinanze: {},
+    postiBloccati: {}, rigaColonna: {}, selectedSeatIndex: null, violatedStudents: null,
+    bloccati: [], archivio: [], history: [], historyIndex: -1
+  });
+  currentGroup = [];
+  editingGroupIdx = -1;
+  for (const id of ["output", "status", "statusDetails", "stats"]) $(id).textContent = "";
+  $("status").className = "status";
+  updateHistoryButtons();
+}
+
+/* Riempie campi e disposizione con i dati di una classe. */
+function applicaDati(data) {
+  azzeraDisposizione();
+  $("lista").value = data.lista || "";
+  updateNField();
+  if (!$("nStudents").disabled) $("nStudents").value = data.nStudents || "";
+  $("vicinanze").value = data.vicinanze || "";
+  $("postiBloccati").value = data.postiBloccati || "";
+  $("rigaColonna").value = data.rigaColonna || "";
+  $("gruppiNonAmmessi").value = data.gruppiNonAmmessi || "";
+  $("layout").value = data.layout || "";
+  $("optNames").checked = !!data.optNames;
+  $("optRows").checked = data.optRows !== false;
+  $("optCorridor").checked = !!data.optCorridor;
+  $("optRotazione").checked = data.optRotazione !== false;
+  $("optCattedra").value = ["alto", "basso", "no"].includes(data.cattedra) ? data.cattedra : "alto";
+  state.archivio = pulisciArchivio(data.archivio);
+  refreshBuilders();
+
+  try {
+    const layoutRows = parseLayout(data.postiLayout || data.layout);
+    const expected = coordinatePosti(layoutRows).length;
+    if (Array.isArray(data.posti) && data.posti.length >= expected) {
+      const names = parseStudentList(data.lista || "");
+      state.layoutRows = layoutRows;
+      state.posti = data.posti.slice(0, expected);
+      state.studentNames = names;
+      state.bloccati = (Array.isArray(data.bloccati) ? data.bloccati : []).filter(s => s && state.posti.includes(s));
+      $("output").textContent = "Disposizione dei posti (0=vuoto):\n\n" + formatDisposizione(state.posti, state.layoutRows);
+      refreshValidation();
+      pushHistory();
+    }
+  } catch (e) {
+    console.warn("Impossibile ripristinare la disposizione:", e);
+  }
+  drawPreview();
 }
 
 function loadFromStorage() {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return false;
-    const data = JSON.parse(raw);
-
-    $("lista").value = data.lista || "";
-    updateNField();
-    if (!$("nStudents").disabled) $("nStudents").value = data.nStudents || "";
-    $("vicinanze").value = data.vicinanze || "";
-    $("postiBloccati").value = data.postiBloccati || "";
-    $("rigaColonna").value = data.rigaColonna || "";
-    $("gruppiNonAmmessi").value = data.gruppiNonAmmessi || "";
-    $("layout").value = data.layout || "";
-    $("optNames").checked = !!data.optNames;
-    $("optRows").checked = data.optRows !== false;
-    $("optCorridor").checked = !!data.optCorridor;
-
-    refreshBuilders();
-
-    const postiLayout = data.postiLayout || data.layout;
-    if (data.posti && postiLayout) {
-      try {
-        const layoutRows = parseLayout(postiLayout);
-        const expected = layoutRows.reduce((acc, r) => acc + [...r].filter(ch => ch === "1").length, 0);
-        if (data.posti.length >= expected) {
-          state.layoutRows = layoutRows;
-          state.posti = data.posti.slice(0, expected);
-          state.studentNames = parseStudentList(data.lista || "");
-          state.gruppi = parseGruppi(data.gruppiNonAmmessi || "");
-          state.vicinanze = parseVicinanze(data.vicinanze || "");
-          state.postiBloccati = parsePostiBloccati(data.postiBloccati || "");
-          state.rigaColonna = parseRigaColonna(data.rigaColonna || "");
-          state.selectedSeatIndex = null;
-          $("output").textContent = "Disposizione dei posti (0=vuoto):\n\n" + formatDisposizione(state.posti, state.layoutRows);
-          drawPreview();
-          validateCurrentArrangement();
-          pushHistory();
-        }
-      } catch (e) {}
+    let id = localStorage.getItem(ACTIVE_KEY);
+    let dati = id && leggiClasse(id);
+    if (!dati) {
+      id = Object.keys(localStorage).filter(k => k.startsWith(CLASS_PREFIX))
+        .map(k => k.slice(CLASS_PREFIX.length)).find(leggiClasse);
+      dati = id && leggiClasse(id);
     }
-
+    if (dati) {
+      classe = { id, nome: dati.nome || "Senza nome" };
+      applicaDati(dati);
+      return true;
+    }
+    const vecchi = JSON.parse(localStorage.getItem(OLD_STORAGE_KEY));
+    if (!vecchi) return false;
+    applicaDati(vecchi);
+    saveToStorage();
     return true;
   } catch (e) {
     return false;
@@ -2606,7 +3065,87 @@ function loadFromStorage() {
 }
 
 function clearStorage() {
-  try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
+  try {
+    for (const key of Object.keys(localStorage)) {
+      if (key === OLD_STORAGE_KEY || key === ACTIVE_KEY || key.startsWith(CLASS_PREFIX)) localStorage.removeItem(key);
+    }
+  } catch (e) {}
+}
+
+/** ===================== CLASSI ===================== **/
+function renderClassi() {
+  const classi = elencoClassi();
+  const sel = $("classeSelect");
+  sel.innerHTML = "";
+  for (const c of classi) sel.appendChild(new Option(c.nome, c.id));
+  sel.value = classe.id;
+  $("btnEliminaClasse").disabled = classi.length < 2;
+}
+
+/* Salva la classe aperta prima di lasciarla. */
+function lasciaClasse() {
+  cancelGeneration();
+  if (saveToStorage()) return true;
+  alert("Il browser non permette di salvare i dati, quindi non posso cambiare classe senza perdere questa. Usa \"Esporta (testo)\" per conservarla.");
+  return false;
+}
+
+function apriClasse(id, nome, dati) {
+  classe = { id, nome };
+  applicaDati(dati);
+  saveToStorage();
+  renderClassi();
+}
+
+function nomeLibero(nome, altre) {
+  const usati = new Set(altre.map(c => c.nome));
+  let libero = nome;
+  for (let i = 2; usati.has(libero); i++) libero = `${nome} (${i})`;
+  return libero;
+}
+
+function cambiaClasse(id) {
+  if (id === classe.id) return;
+  const dati = lasciaClasse() && leggiClasse(id);
+  if (dati) apriClasse(id, dati.nome || "Senza nome", dati);
+  else renderClassi();
+}
+
+function nuovaClasse() {
+  const nome = (prompt("Nome della nuova classe (es. 1A):") || "").trim();
+  if (!nome || !lasciaClasse()) return;
+  const { layout, optNames, optRows, optCorridor, optRotazione, cattedra } = leggiDati();
+  apriClasse(nuovoId(), nomeLibero(nome, elencoClassi()), { layout, optNames, optRows, optCorridor, optRotazione, cattedra });
+}
+
+function rinominaClasse() {
+  const nome = (prompt("Nuovo nome della classe:", classe.nome) || "").trim();
+  if (!nome || nome === classe.nome) return;
+  classe.nome = nomeLibero(nome, elencoClassi().filter(c => c.id !== classe.id));
+  saveToStorage();
+  renderClassi();
+}
+
+function eliminaClasse() {
+  const altra = elencoClassi().find(c => c.id !== classe.id);
+  const dati = altra && leggiClasse(altra.id);
+  if (!dati || !confirm(`Eliminare la classe "${classe.nome}" con i suoi vincoli e le sue disposizioni usate?`)) return;
+  cancelGeneration();
+  localStorage.removeItem(CLASS_PREFIX + classe.id);
+  apriClasse(altra.id, altra.nome, dati);
+}
+
+/* Un file importato diventa una nuova classe, così non sostituisce quella aperta.
+   Prende il posto di quella aperta solo se non è mai stata salvata (primo avvio). */
+function importFromText(txt) {
+  const dati = datiDaTesto(txt);
+  const nome = dati.nome || "Classe importata";
+  if (leggiClasse(classe.id)) {
+    if (lasciaClasse()) apriClasse(nuovoId(), nomeLibero(nome, elencoClassi()), dati);
+  } else {
+    cancelGeneration();
+    apriClasse(classe.id, nomeLibero(nome, elencoClassi().filter(c => c.id !== classe.id)), dati);
+  }
 }
 
 const debouncedSave = debounce(saveToStorage, 800);
@@ -2617,13 +3156,9 @@ function exportPdf() {
   $("printDate").textContent = now.toLocaleDateString("it-IT", {
     day: "2-digit", month: "long", year: "numeric"
   });
-  const ts = now.getFullYear()
-    + String(now.getMonth() + 1).padStart(2, "0")
-    + String(now.getDate()).padStart(2, "0")
-    + "_" + String(now.getHours()).padStart(2, "0")
-    + String(now.getMinutes()).padStart(2, "0");
+  $("printTitle").textContent = `Disposizione posti in classe — ${classe.nome}`;
   const prevTitle = document.title;
-  document.title = `disposizione_classe_${ts}`;
+  document.title = nomeFile(now);
   window.print();
   document.title = prevTitle;
 }
@@ -2647,6 +3182,16 @@ $("btnNext").addEventListener("click", () => {
 });
 
 $("optNames").addEventListener("change", () => drawPreview());
+$("optRotazione").addEventListener("change", () => drawPreview());
+$("optCattedra").addEventListener("change", () => drawPreview());
+
+$("btnUsata").addEventListener("click", segnaUsata);
+$("btnSbloccaTutti").addEventListener("click", () => setBloccati([]));
+
+$("classeSelect").addEventListener("change", (e) => cambiaClasse(e.target.value));
+$("btnNuovaClasse").addEventListener("click", nuovaClasse);
+$("btnRinominaClasse").addEventListener("click", rinominaClasse);
+$("btnEliminaClasse").addEventListener("click", eliminaClasse);
 $("optRows").addEventListener("change", debouncedValidate);
 $("optCorridor").addEventListener("change", debouncedValidate);
 
@@ -2787,9 +3332,8 @@ $("fileImport").addEventListener("change", async (ev) => {
   const file = ev.target.files && ev.target.files[0];
   if (!file) return;
   const txt = await file.text();
-  importFromText(txt);
   ev.target.value = "";
-  saveToStorage();
+  importFromText(txt);
 });
 
 /* Autosalvataggio: qualsiasi input/change nel pannello principale */
@@ -2797,6 +3341,7 @@ document.querySelector("main").addEventListener("input", debouncedSave);
 document.querySelector("main").addEventListener("change", debouncedSave);
 
 $("btnClearStorage").addEventListener("click", () => {
+  if (!confirm("Cancellare tutte le classi salvate, con vincoli e disposizioni usate?")) return;
   clearStorage();
   location.reload();
 });
@@ -2808,7 +3353,8 @@ $("btnDismissRestore").addEventListener("click", () => {
 if (loadFromStorage()) {
   $("restoreBanner").style.display = "flex";
 }
-
+renderClassi();
+drawPreview();
 
 </script>
 </body>
