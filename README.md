@@ -11,7 +11,7 @@ E' possibile definire:
 - alunni che devono stare vicini ad altri alunni (potrebbe essere il caso di un alunno straniero, che deve essere affiancato ad alunni che parlano la stessa lingua).
 - fissare alunni su posti, righe o colonne specifiche. 
 
----
+----
 ## Algoritmo
 
 La generazione avviene in un **Web Worker** separato (non blocca il browser) in due fasi:
